@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Prototype – Workflow Comptabilité</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <style>
+    body { background-color: #f4f6f9; }
+    .step { margin-bottom: 30px; }
+    .step-title { font-weight: 600; }
+    .drop-zone {
+      border: 2px dashed #6c757d;
+      border-radius: 8px;
+      padding: 30px;
+      background: #fff;
+      text-align: center;
+    }
+    .disabled-overlay {
+      opacity: 0.5;
+      pointer-events: none;
+    }
+    .drop-zone.dragover {
+      border-color: #0d6efd;
+      background-color: #eef5ff;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container py-4">
+
+  <h2 class="mb-4">Ajout d'une facture</h2>
+
+  <div class="row mb-4">
+    <div class="col-md-6">
+      <div class="drop-zone h-100" id="dropZone">
+        <p class="mb-2">Importer une facture PDF ou scanner un document</p>
+        <input type="file" id="pdfInput" accept="application/pdf" style="display:none">
+        <button class="btn btn-outline-primary btn-sm" id="importPdfBtn">Importer un PDF</button>
+        <button class="btn btn-outline-secondary btn-sm ms-2" id="scanBtn">Scanner</button>
+        <button class="btn btn-outline-success btn-sm ms-2" id="manualBtn">Ajouter manuellement</button>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="bg-white border rounded p-2 h-100">
+        <div class="fw-semibold mb-2">Aperçu de la facture (PDF)</div>
+        <div id="pdfPreview" class="border rounded d-flex align-items-center justify-content-center" style="height: 400px; color: #6c757d;">
+          Aperçu PDF
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zone d'affichage des infos JSON de la facture -->
+  <div class="row mb-4">
+    <div class="col-12">
+      <div class="bg-white border rounded p-3">
+        <div class="fw-semibold mb-2">Informations extraites de la facture</div>
+        <pre id="invoiceJsonDisplay" class="text-muted small" style="max-height: 300px; overflow-y: auto;">Aucune facture chargée</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="container my-4 text-center">
+    <button id="annotateBtn" class="btn btn-warning btn-lg">Annoter un relevé</button>
+  </div>
+
+<!-- Modal: Bien & Opération -->
+<div class="modal fade" id="operationModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Informations complémentaires</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Bien / Service</label>
+          <select id="bienInput" class="form-select">
+            <option value="Dep_Mais_Bil">Dep_Mais_Bil</option>
+            <option value="Dep_Grange_Bil">Dep_Grange_Bil</option>
+            <option value="Dep_Mazet">Dep_Mazet</option>
+            <option value="Dep_C_Pinède">Dep_C_Pinède</option>
+            <option value="Dep_Tignes_315">Dep_Tignes_315</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Type d'opération</label>
+          <select id="operationSelect" class="form-select">
+            <option value="Travaux">Travaux</option>
+            <option value="Equipement/Mobilier">Equipement/Mobilier</option>
+            <option value="Electricité">Electricité</option>
+            <option value="eau">eau</option>
+            <option value="Copro">Copro</option>
+            <option value="Loyer">Loyer</option>
+            <option value="Assurance">Assurance</option>
+            <option value="Taxes">Taxes</option>
+            <option value="Impots">Impots</option>
+            <option value="Divers">Divers</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelBtn" data-bs-dismiss="modal">Annuler</button>
+        <button type="button" class="btn btn-primary" id="validateBtn" data-bs-dismiss="modal">Valider</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Saisie manuelle de facture -->
+<div class="modal fade" id="manualModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Saisie manuelle de facture</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Date</label>
+          <input type="date" id="manualDate" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Montant (avec devise, ex: 100.00 EUR)</label>
+          <input type="text" id="manualMontant" class="form-control" placeholder="206.58 EUR" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Fournisseur</label>
+          <input type="text" id="manualFournisseur" class="form-control" placeholder="BigMat" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Descriptif court</label>
+          <input type="text" id="manualDescriptif" class="form-control" placeholder="Bois" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+        <button type="button" class="btn btn-primary" id="manualValidateBtn" data-bs-dismiss="modal">Valider</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="d-none position-fixed top-0 start-0 w-100 h-100 bg-dark bg-opacity-50 d-flex justify-content-center align-items-center" style="z-index: 9999;">
+  <div class="spinner-border text-light" role="status" style="width: 3rem; height: 3rem;">
+    <span class="visually-hidden">Chargement...</span>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+const importPdfBtn = document.getElementById('importPdfBtn');
+const pdfInput = document.getElementById('pdfInput');
+const scanBtn = document.getElementById('scanBtn');
+const manualBtn = document.getElementById('manualBtn');
+const pdfPreview = document.getElementById('pdfPreview');
+const validateBtn = document.getElementById('validateBtn');
+const bienInput = document.getElementById('bienInput');
+const operationSelect = document.getElementById('operationSelect');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const cancelBtn = document.getElementById('cancelBtn');
+const manualValidateBtn = document.getElementById('manualValidateBtn');
+const manualDate = document.getElementById('manualDate');
+const manualMontant = document.getElementById('manualMontant');
+const manualFournisseur = document.getElementById('manualFournisseur');
+const manualDescriptif = document.getElementById('manualDescriptif');
+const dropZone = document.getElementById('dropZone');
+const annotateBtn = document.getElementById('annotateBtn');
+
+/* =======================
+   DRAG & DROP PDF
+======================= */
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach(event => {
+    dropZone.addEventListener(event, e => {
+        e.preventDefault();
+        e.stopPropagation();
+    });
+});
+
+dropZone.addEventListener('dragover', () => dropZone.classList.add('dragover'));
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', async (e) => {
+    dropZone.classList.remove('dragover');
+    const files = e.dataTransfer.files;
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (file.type !== 'application/pdf') {
+        alert('Veuillez déposer un fichier PDF.');
+        return;
+    }
+    displayPdf(URL.createObjectURL(file));
+    await uploadAndProcess(file);
+});
+
+let lastInvoiceData = null;
+let currentFactureId = null;
+
+/* ----------------- Boutons principaux ----------------- */
+cancelBtn.addEventListener('click', async () => {
+    if (currentFactureId) await cleanupFiles(currentFactureId);
+    resetInterface();
+});
+
+importPdfBtn.addEventListener('click', () => pdfInput.click());
+pdfInput.addEventListener('change', async () => {
+    const file = pdfInput.files[0];
+    if (!file) return;
+    displayPdf(URL.createObjectURL(file));
+    await uploadAndProcess(file);
+});
+
+scanBtn.addEventListener('click', async () => await scanAndProcess());
+manualBtn.addEventListener('click', () => openManualModal());
+
+/* ----------------- Affichage PDF & JSON ----------------- */
+function displayPdf(url) {
+    pdfPreview.innerHTML = `<iframe src="${url}" width="100%" height="100%" style="border: none;"></iframe>`;
+}
+
+function displayInvoiceJson(data) {
+    const jsonDisplay = document.getElementById('invoiceJsonDisplay');
+    if (data) {
+        jsonDisplay.textContent = JSON.stringify(data, null, 2);
+        jsonDisplay.classList.remove('text-muted');
+    } else {
+        jsonDisplay.textContent = 'Aucune facture chargée';
+        jsonDisplay.classList.add('text-muted');
+    }
+}
+
+/* ----------------- Backend Calls ----------------- */
+async function uploadAndProcess(file) {
+    loadingOverlay.classList.remove('d-none');
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+        const res = await fetch('/api/analyze-invoice', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.status === 'ok') {
+            lastInvoiceData = data.invoice;
+            currentFactureId = data.facture_id;
+            displayPdf(data.pdf_url);
+            displayInvoiceJson(lastInvoiceData);
+            openPopup();
+        } else {
+            alert('Erreur : ' + data.message);
+        }
+    } finally {
+        loadingOverlay.classList.add('d-none');
+    }
+}
+
+async function scanAndProcess() {
+    loadingOverlay.classList.remove('d-none');
+    try {
+        const res = await fetch('/api/scan');
+        const data = await res.json();
+        if (data.success === true) {
+            lastInvoiceData = data.result;
+            currentFactureId = data.facture_id;
+            displayPdf(data.pdf_url);
+            displayInvoiceJson(lastInvoiceData);
+            openPopup();
+        } else {
+            alert('Erreur : ' + data.error);
+        }
+    } finally {
+        loadingOverlay.classList.add('d-none');
+    }
+}
+
+/* ----------------- Nettoyer les fichiers ----------------- */
+async function cleanupFiles(factureId) {
+    if (!factureId) return;
+    try {
+        const response = await fetch(`/api/cleanup/${factureId}`, { method: 'DELETE' });
+        if (response.ok) console.log('Fichiers nettoyés pour facture:', factureId);
+        else console.error('Erreur lors du nettoyage des fichiers');
+    } catch (error) {
+        console.error('Erreur réseau lors du nettoyage:', error);
+    }
+}
+
+/* ----------------- Réinitialiser l'interface ----------------- */
+function resetInterface() {
+    pdfPreview.innerHTML = '<div class="text-muted">Aperçu PDF</div>';
+    lastInvoiceData = null;
+    currentFactureId = null;
+    displayInvoiceJson(null);
+}
+
+/* ----------------- Popup ----------------- */
+function openPopup() {
+    const modal = new bootstrap.Modal(document.getElementById('operationModal'));
+    modal.show();
+}
+
+function openManualModal() {
+    const modal = new bootstrap.Modal(document.getElementById('manualModal'));
+    modal.show();
+}
+
+/* ----------------- Ajouter à Excel ----------------- */
+validateBtn.addEventListener('click', async () => {
+    const payload = {
+        invoice: lastInvoiceData,
+        bien: bienInput.value,
+        operation: operationSelect.value
+    };
+    const res = await fetch('/api/add-to-excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.status === 'ok') alert('Facture ajoutée à Excel ✅');
+    else alert('Erreur : ' + data.message);
+});
+
+/* ----------------- Valider saisie manuelle ----------------- */
+manualValidateBtn.addEventListener('click', () => {
+    const date = manualDate.value;
+    const montant = manualMontant.value;
+    const fournisseur = manualFournisseur.value;
+    const descriptif = manualDescriptif.value;
+
+    if (!date || !montant || !fournisseur || !descriptif) {
+        alert('Veuillez remplir tous les champs.');
+        return;
+    }
+
+    const dateObj = new Date(date);
+    const formattedDate = `${String(dateObj.getDate()).padStart(2,'0')}-${String(dateObj.getMonth()+1).padStart(2,'0')}-${dateObj.getFullYear()}`;
+
+    lastInvoiceData = {
+        facture: { date: formattedDate, montant, fournisseur, descriptif_court: descriptif }
+    };
+
+    currentFactureId = null;
+    displayInvoiceJson(lastInvoiceData);
+
+    manualDate.value = '';
+    manualMontant.value = '';
+    manualFournisseur.value = '';
+    manualDescriptif.value = '';
+
+    openPopup();
+});
+
+/* ----------------- Bouton Annoter un relevé ----------------- */
+const hiddenFileInput = document.createElement('input');
+hiddenFileInput.type = 'file';
+hiddenFileInput.accept = '.pdf';
+hiddenFileInput.style.display = 'none';
+document.body.appendChild(hiddenFileInput);
+
+annotateBtn.addEventListener('click', () => hiddenFileInput.click());
+
+hiddenFileInput.addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    loadingOverlay.classList.remove('d-none');
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const res = await fetch('/api/annotate-releve', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.status === 'ok') {
+            alert('Relevé annoté avec succès ✅');
+        } else {
+            alert('Erreur : ' + data.message);
+        }
+    } catch (err) {
+        console.error('Erreur upload relevé :', err);
+        alert('Erreur lors de l’upload du relevé.');
+    } finally {
+        loadingOverlay.classList.add('d-none');
+    }
+});
+</script>
+
+</body>
+</html>
